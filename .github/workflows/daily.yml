@@ -1,0 +1,29 @@
+name: Daily startup updates
+
+on:
+  schedule:
+    - cron: "15 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-startup-notion-sync
+  cancel-in-progress: false
+
+jobs:
+  update-notion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Monitor feeds and update Notion
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
+          STARTUP_WATCH_EXTRA_FEEDS: ${{ secrets.STARTUP_WATCH_EXTRA_FEEDS }}
+          STARTUP_WATCH_COMPANY_DOMAINS: ${{ secrets.STARTUP_WATCH_COMPANY_DOMAINS }}
+        run: PYTHONPATH=src python -m startup_watch

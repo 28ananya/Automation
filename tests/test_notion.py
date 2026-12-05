@@ -1,0 +1,71 @@
+import unittest
+
+from startup_watch.models import StartupUpdate
+from startup_watch.notion import upsert_update
+
+
+def sample_update(source_url="https://news.example/acme"):
+    return StartupUpdate(
+        company="Acme",
+        domain="acme.example",
+        funding_round="Series A",
+        funding_amount="$12 million",
+        funding_date="2024-12-03",
+        investors=None,
+        summary="Acme announced its Series A.",
+        source_url=source_url,
+    )
+
+
+class FakeNotion:
+    def __init__(self, existing=None):
+        self.existing = existing
+        self.created = []
+        self.updated = []
+
+    def find(self, domain, company):
+        return self.existing
+
+    def create(self, properties):
+        self.created.append(properties)
+
+    def update(self, page_id, properties):
+        self.updated.append((page_id, properties))
+
+
+class NotionUpsertTests(unittest.TestCase):
+    def test_creates_a_row_with_domain_and_linked_source(self):
+        client = FakeNotion()
+
+        result = upsert_update(client, sample_update(), "2024-12-04T00:00:00+00:00")
+
+        self.assertEqual(result, "created")
+        props = client.created[0]
+        self.assertEqual(props["Domain"]["url"], "https://acme.example")
+        self.assertEqual(props["Source Links"]["rich_text"][0]["text"]["link"]["url"], "https://news.example/acme")
+
+    def test_updates_existing_row_and_retains_prior_source_links(self):
+        existing = {
+            "id": "page-123",
+            "properties": {
+                "Source Links": {"rich_text": [{"plain_text": "https://old.example/story"}]},
+                "Latest Funding Round": {"rich_text": [{"plain_text": "Seed"}]},
+                "Funding Amount": {"rich_text": [{"plain_text": "$2 million"}]},
+                "Investors": {"rich_text": [{"plain_text": "Old Investor"}]},
+            },
+        }
+        client = FakeNotion(existing)
+
+        result = upsert_update(client, sample_update("https://new.example/story"), "2024-12-04T00:00:00+00:00")
+
+        self.assertEqual(result, "updated")
+        self.assertEqual(client.updated[0][0], "page-123")
+        links = client.updated[0][1]["Source Links"]["rich_text"]
+        self.assertEqual([link["text"]["content"] for link in links], [
+            "https://old.example/story",
+            "https://new.example/story",
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main()

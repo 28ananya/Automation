@@ -1,0 +1,76 @@
+# Startup Funding and News Automation
+
+A daily, feed-based monitor that creates or updates one Notion database row per startup. It uses public RSS/Atom feeds and does not scrape LinkedIn, Wellfound, or company websites. Add those sources only when you have an authorized RSS feed or API endpoint.
+
+## Data sources
+
+The job checks these feeds by default:
+
+- Y Combinator Blog: `https://www.ycombinator.com/blog/feed.xml`
+- TechCrunch Venture: `https://techcrunch.com/category/venture/feed/`
+
+Only items whose titles or summaries mention funding or another configured material event are considered. Company-specific press/news feeds, and authorized LinkedIn or Wellfound feeds, can be added with the `STARTUP_WATCH_EXTRA_FEEDS` JSON environment variable:
+
+```json
+[
+  {"name": "Acme News", "url": "https://example.com/news/feed.xml"},
+  {"name": "Approved LinkedIn feed", "url": "https://example.com/authorized-feed.xml"}
+]
+```
+
+Company names, funding rounds, amounts, and investors are extracted heuristically from feed titles/summaries; verify the generated rows. Investor values are recorded only when the text explicitly says who led or backed a round. A feed that omits the startup's own URL may need a domain mapping.
+
+Provide canonical website domains for sources that do not include a link to the startup itself using `STARTUP_WATCH_COMPANY_DOMAINS`, a JSON object mapping company names to domains:
+
+```json
+{"Acme": "https://acme.example"}
+```
+
+The automation deduplicates by canonical domain when available and falls back to the normalized company name when a feed does not provide a domain. A domain mapping can be added later to align such a row to the canonical website.
+
+## Notion database setup
+
+Create a database, share it with a Notion integration, and add these properties with the exact names and types:
+
+| Property | Notion type |
+| --- | --- |
+| Company | Title |
+| Domain | URL |
+| Latest Funding Round | Text |
+| Funding Amount | Text |
+| Funding Date | Date |
+| Investors | Text |
+| Latest Update | Text |
+| Source Links | Text |
+| Last Checked | Date |
+
+Copy the integration token and database ID. The integration needs access to the database.
+
+## Run locally
+
+Requires Python 3.11 or newer; there are no third-party package dependencies.
+
+```sh
+export NOTION_TOKEN="secret_..."
+export NOTION_DATABASE_ID="..."
+PYTHONPATH=src python -m startup_watch
+```
+
+Optional feed and domain-map variables are described above. The job reports fetch/parse failures and exits unsuccessfully if any configured feed could not be checked.
+
+## GitHub Actions
+
+Push this project to GitHub, create the Notion database, then add repository Actions secrets:
+
+- `NOTION_TOKEN`
+- `NOTION_DATABASE_ID`
+- Optional `STARTUP_WATCH_EXTRA_FEEDS`
+- Optional `STARTUP_WATCH_COMPANY_DOMAINS`
+
+The workflow runs daily at 08:15 UTC and can also be started manually from the Actions tab. Review source permissions and terms before adding any feed.
+
+## Tests
+
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -v
+```
