@@ -8,6 +8,12 @@ The job checks these feeds by default:
 
 - Y Combinator Blog: `https://www.ycombinator.com/blog/feed.xml`
 - TechCrunch Venture: `https://techcrunch.com/category/venture/feed/`
+- TechCrunch Funding: `https://techcrunch.com/tag/funding/feed/`
+- Crunchbase News: `https://news.crunchbase.com/feed/`
+- EU-Startups: `https://www.eu-startups.com/feed/`
+- Tech.eu: `https://tech.eu/feed/`
+- Inc42: `https://inc42.com/feed/`
+- ETtech: `https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms`
 
 Only items whose titles or summaries mention funding or another configured material event are considered. Company-specific press/news feeds, and authorized LinkedIn or Wellfound feeds, can be added with the `STARTUP_WATCH_EXTRA_FEEDS` JSON environment variable:
 
@@ -17,6 +23,8 @@ Only items whose titles or summaries mention funding or another configured mater
   {"name": "Approved LinkedIn feed", "url": "https://example.com/authorized-feed.xml"}
 ]
 ```
+
+The Tech in Asia feed URL provided for setup currently responds with HTTP 403, so it is not enabled by default; add it through `STARTUP_WATCH_EXTRA_FEEDS` once a feed URL accessible to GitHub Actions is available.
 
 Company names, funding rounds, amounts, and investors are extracted heuristically from feed titles/summaries; verify the generated rows. Investor values are recorded only when the text explicitly says who led or backed a round. A feed that omits the startup's own URL may need a domain mapping.
 

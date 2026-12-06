@@ -23,6 +23,30 @@ DEFAULT_FEEDS = (
         "name": "TechCrunch Venture",
         "url": "https://techcrunch.com/category/venture/feed/",
     },
+    {
+        "name": "TechCrunch Funding",
+        "url": "https://techcrunch.com/tag/funding/feed/",
+    },
+    {
+        "name": "Crunchbase News",
+        "url": "https://news.crunchbase.com/feed/",
+    },
+    {
+        "name": "EU-Startups",
+        "url": "https://www.eu-startups.com/feed/",
+    },
+    {
+        "name": "Tech.eu",
+        "url": "https://tech.eu/feed/",
+    },
+    {
+        "name": "Inc42",
+        "url": "https://inc42.com/feed/",
+    },
+    {
+        "name": "ETtech",
+        "url": "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms",
+    },
 )
 FUNDING_TERMS = re.compile(
     r"\b(fund(?:ing|raise|raises|raising)?|raised|raises|secures?|secured|"
