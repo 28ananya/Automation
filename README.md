@@ -26,9 +26,9 @@ Only headlines that describe a company raising, securing, receiving, or closing 
 
 The EU-Startups and Tech.eu feeds returned HTTP 403 from GitHub Actions and were replaced with Sifted and Startup Daily. The Tech in Asia feed URL provided for setup also returned HTTP 403, so it is not enabled by default; add it through `STARTUP_WATCH_EXTRA_FEEDS` once a feed URL accessible to GitHub Actions is available.
 
-Company names, funding rounds, and amounts are extracted heuristically, preferring headline details and using summary details only when they are tied to the named company and funding event. Investors are recorded only when the announcement explicitly says who led or joined a round. A company domain is taken only from a linked company/official website or a link whose label/domain matches the company; a feed that omits such a link may need a domain mapping.
+Company names, funding rounds, and amounts are extracted heuristically, preferring details attached to the headline's funding action and using summary details only when they are tied to the named company and round. Ambiguous amounts and figures associated with revenue, valuation, acquisitions, or other non-funding metrics are omitted. Investors are recorded only when the announcement explicitly says who led or joined a round. A company domain is taken only from a linked company/official website or a link whose label/domain matches the company; a feed that omits such a link may need a domain mapping.
 
-The existing Notion `Funding Date` field is populated from the article's publication date when available. It is a publication-date proxy, not confirmation of the date the funding transaction closed.
+The existing Notion `Funding Date` field is populated from the RSS `pubDate` or Atom `published` value when available; Atom `updated` is not used as a fallback. This is an article-publication-date proxy, not confirmation of the date the funding transaction closed.
 
 Provide canonical website domains for sources that do not include a link to the startup itself using `STARTUP_WATCH_COMPANY_DOMAINS`, a JSON object mapping company names to domains:
 

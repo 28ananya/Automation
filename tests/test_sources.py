@@ -44,12 +44,18 @@ class SourceParsingTests(unittest.TestCase):
             "Exclusive: Acme raises $20 million",
             "Acme raised a new funding round to expand its product.",
         )
+        expansion = self.parse_article(
+            "Acme raises $20M in Series A to fund international expansion",
+        )
 
         self.assertEqual([(item.company, item.funding_round, item.funding_amount) for item in seed], [
             ("Startup X", "seed", "$5 million"),
         ])
         self.assertEqual([(item.company, item.funding_amount) for item in exclusive], [
             ("Acme", "$20 million"),
+        ])
+        self.assertEqual([(item.company, item.funding_amount) for item in expansion], [
+            ("Acme", "$20M"),
         ])
 
     def test_accepts_how_headline_and_extracts_investors_from_announcement_context(self):
@@ -104,6 +110,132 @@ class SourceParsingTests(unittest.TestCase):
         for title, summary in articles:
             with self.subTest(title=title):
                 self.assertEqual(self.parse_article(title, summary), [])
+
+    def test_rejects_incomplete_headline_subjects_and_ambiguous_amounts(self):
+        headlines = (
+            "OpenAI struggles to raise $20 billion",
+            "Khosla Ventures files to raise $6 billion fund",
+            "From Astrobase to Secret Alchemist raises $219M",
+            "DeepSeek reportedly raises $15",
+            "2 UC Berkeley dropouts raise $20M in seed funding",
+            "Acme raised $20M in 2022",
+        )
+
+        for title in headlines:
+            with self.subTest(title=title):
+                self.assertEqual(self.parse_article(title), [])
+
+    def test_rejects_acquisition_revenue_and_valuation_amounts(self):
+        headlines = (
+            "Acme receives $20M as an acquisition price",
+            "Acme closes a $20M acquisition",
+            "Acme secures a $20M contract",
+            "Acme raises $20M in revenue",
+            "Acme raises $20M valuation",
+            "Acme reports $20M in revenue",
+            "Acme valued at $20B after a Series A",
+        )
+
+        for title in headlines:
+            with self.subTest(title=title):
+                self.assertEqual(self.parse_article(title), [])
+
+    def test_extracts_only_amount_round_and_investors_for_named_company(self):
+        items = self.parse_article(
+            "Acme raises a Series A",
+            "Acme raised $20M in its Series A, led by Northstar Ventures. "
+            "Beta raised $90M in a Series B, led by Rival Capital. "
+            "Gamma previously raised $12M in a seed round.",
+        )
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].company, "Acme")
+        self.assertEqual(items[0].funding_amount, "$20M")
+        self.assertEqual(items[0].funding_round, "Series A")
+        self.assertEqual(items[0].investors, "Northstar Ventures")
+
+    def test_does_not_extract_historical_summary_round_or_amount(self):
+        items = self.parse_article(
+            "Acme raises a Series B funding round",
+            "Acme previously raised $100M in a Series A.",
+        )
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].funding_round, "Series B")
+        self.assertIsNone(items[0].funding_amount)
+
+        mismatched_round = self.parse_article(
+            "Acme raises a Series B funding round",
+            "Acme raised $100M in a Series A.",
+        )
+        self.assertEqual(mismatched_round[0].funding_round, "Series B")
+        self.assertIsNone(mismatched_round[0].funding_amount)
+
+    def test_does_not_infer_investors_from_another_companys_round(self):
+        items = self.parse_article(
+            "Acme raises a Series A",
+            "Acme secured a Series A. Beta's Series B was led by Rival Capital.",
+        )
+
+        self.assertEqual(len(items), 1)
+        self.assertIsNone(items[0].investors)
+
+    def test_accepts_undisclosed_funding_without_inventing_an_amount(self):
+        items = self.parse_article(
+            "Acme closes a Series A funding round",
+            "Acme did not disclose the amount raised.",
+        )
+
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].funding_round, "Series A")
+        self.assertIsNone(items[0].funding_amount)
+
+    def test_supports_currency_codes_symbols_and_indian_units(self):
+        headlines_and_amounts = (
+            ("Acme raises USD 20 million in Series A", "USD 20 million"),
+            ("Acme secures €5M seed funding", "€5M"),
+            ("Acme raises £6.5 billion in Series B", "£6.5 billion"),
+            ("Acme secures INR 10 crore", "INR 10 crore"),
+            ("Acme raises ₹50 lakh", "₹50 lakh"),
+        )
+
+        for title, expected_amount in headlines_and_amounts:
+            with self.subTest(title=title):
+                items = self.parse_article(title)
+                self.assertEqual(len(items), 1)
+                self.assertEqual(items[0].funding_amount, expected_amount)
+
+    def test_does_not_use_atom_update_timestamp_as_funding_date(self):
+        xml = b"""<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+          <title>Acme raises $20M in Series A</title>
+          <link href="https://news.example/acme" />
+          <updated>2024-12-03T12:00:00Z</updated>
+          <summary>Acme raised its Series A.</summary>
+        </entry></feed>"""
+
+        items = _updates_from_xml(xml, self.feed)
+
+        self.assertEqual(len(items), 1)
+        self.assertIsNone(items[0].funding_date)
+
+    def test_normalizes_descriptive_company_prefixes_for_deduplication(self):
+        described = self.parse_article(
+            "AI rollup startup Aries Global raises $20M in Series A",
+        )
+        canonical = self.parse_article(
+            "Aries Global raises $20M in Series A",
+        )
+        without_startup_label = self.parse_article(
+            "AI rollup Aries Global raises $20M in Series A",
+        )
+        acquisition_update = self.parse_article(
+            "AI rollup Aries Global eyes US acquisitions after $500M",
+        )
+
+        self.assertEqual(described[0].company, "Aries Global")
+        self.assertEqual(canonical[0].company, "Aries Global")
+        self.assertEqual(without_startup_label[0].company, "Aries Global")
+        self.assertEqual(acquisition_update, [])
 
     def test_article_about_multiple_startups_records_only_the_raising_company(self):
         items = self.parse_article(
