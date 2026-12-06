@@ -32,12 +32,12 @@ DEFAULT_FEEDS = (
         "url": "https://news.crunchbase.com/feed/",
     },
     {
-        "name": "EU-Startups",
-        "url": "https://www.eu-startups.com/feed/",
+        "name": "Sifted",
+        "url": "https://sifted.eu/feed",
     },
     {
-        "name": "Tech.eu",
-        "url": "https://tech.eu/feed/",
+        "name": "Startup Daily",
+        "url": "https://www.startupdaily.net/feed/",
     },
     {
         "name": "Inc42",
@@ -289,6 +289,7 @@ def get_updates(feeds=None):
     overrides = _domain_overrides()
     updates = []
     failures = []
+    successful_feeds = 0
     for feed in feeds:
         try:
             items = _updates_from_xml(fetch_feed(feed), feed)
@@ -296,6 +297,7 @@ def get_updates(feeds=None):
             LOGGER.error("%s", error)
             failures.append(str(error))
             continue
+        successful_feeds += 1
         for item in items:
             override = overrides.get(re.sub(r"\s+", " ", item.company).strip().casefold())
             if override:
@@ -312,7 +314,13 @@ def get_updates(feeds=None):
             updates.append(item)
         LOGGER.info("Read %d matching updates from %s", len(items), feed["name"])
     if failures:
-        raise RuntimeError("One or more source feeds failed: " + "; ".join(failures))
+        if not successful_feeds:
+            raise RuntimeError("All source feeds failed: " + "; ".join(failures))
+        LOGGER.warning(
+            "Some source feeds failed; continuing with results from %d available feeds: %s",
+            successful_feeds,
+            "; ".join(failures),
+        )
     return sorted(
         updates,
         key=lambda item: (

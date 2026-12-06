@@ -10,8 +10,8 @@ The job checks these feeds by default:
 - TechCrunch Venture: `https://techcrunch.com/category/venture/feed/`
 - TechCrunch Funding: `https://techcrunch.com/tag/funding/feed/`
 - Crunchbase News: `https://news.crunchbase.com/feed/`
-- EU-Startups: `https://www.eu-startups.com/feed/`
-- Tech.eu: `https://tech.eu/feed/`
+- Sifted: `https://sifted.eu/feed`
+- Startup Daily: `https://www.startupdaily.net/feed/`
 - Inc42: `https://inc42.com/feed/`
 - ETtech: `https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms`
 
@@ -24,7 +24,7 @@ Only items whose titles or summaries mention funding or another configured mater
 ]
 ```
 
-The Tech in Asia feed URL provided for setup currently responds with HTTP 403, so it is not enabled by default; add it through `STARTUP_WATCH_EXTRA_FEEDS` once a feed URL accessible to GitHub Actions is available.
+The EU-Startups and Tech.eu feeds returned HTTP 403 from GitHub Actions and were replaced with Sifted and Startup Daily. The Tech in Asia feed URL provided for setup also returned HTTP 403, so it is not enabled by default; add it through `STARTUP_WATCH_EXTRA_FEEDS` once a feed URL accessible to GitHub Actions is available.
 
 Company names, funding rounds, amounts, and investors are extracted heuristically from feed titles/summaries; verify the generated rows. Investor values are recorded only when the text explicitly says who led or backed a round. A feed that omits the startup's own URL may need a domain mapping.
 
@@ -64,7 +64,7 @@ export NOTION_DATABASE_ID="..."
 PYTHONPATH=src python -m startup_watch
 ```
 
-Optional feed and domain-map variables are described above. The job reports fetch/parse failures and exits unsuccessfully if any configured feed could not be checked.
+Optional feed and domain-map variables are described above. The job reports fetch/parse failures and continues processing updates from feeds that were reachable. It exits unsuccessfully if every configured feed fails.
 
 ## GitHub Actions
 

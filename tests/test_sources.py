@@ -71,6 +71,41 @@ class SourceParsingTests(unittest.TestCase):
 
         self.assertEqual([update.funding_date for update in updates], ["2023-12-03", "2024-12-03"])
 
+    def test_returns_updates_when_a_configured_feed_fails(self):
+        xml = b"""<rss><channel><item>
+          <title>Acme raises $12 million in Series A</title>
+          <link>https://news.example/acme-series-a</link>
+        </item></channel></rss>"""
+        feeds = [
+            {"name": "Unavailable", "url": "https://unavailable.example/feed"},
+            {"name": "Available", "url": "https://available.example/feed"},
+        ]
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch(
+                "startup_watch.sources.fetch_feed",
+                side_effect=[RuntimeError("HTTP Error 403"), xml],
+            ),
+            self.assertLogs("startup_watch.sources", level="WARNING") as logs,
+        ):
+            updates = get_updates(feeds)
+
+        self.assertEqual([update.company for update in updates], ["Acme"])
+        self.assertIn("continuing with results from 1 available feeds", logs.output[-1])
+
+    def test_raises_when_every_feed_fails(self):
+        feeds = [
+            {"name": "Unavailable", "url": "https://unavailable.example/feed"},
+        ]
+
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch("startup_watch.sources.fetch_feed", side_effect=RuntimeError("HTTP Error 403")),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "All source feeds failed"):
+                get_updates(feeds)
+
 
 if __name__ == "__main__":
     unittest.main()
