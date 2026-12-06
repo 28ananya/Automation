@@ -15,7 +15,7 @@ The job checks these feeds by default:
 - Inc42: `https://inc42.com/feed/`
 - ETtech: `https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms`
 
-Only items whose titles or summaries mention funding or another configured material event are considered. Company-specific press/news feeds, and authorized LinkedIn or Wellfound feeds, can be added with the `STARTUP_WATCH_EXTRA_FEEDS` JSON environment variable:
+Only headlines that describe a company raising, securing, receiving, or closing a funding event with explicit funding context are considered. Product launches, partnerships, IPOs, acquisitions, historical funding mentions in summaries, and venture-fund announcements are not sufficient. Company names and funding details are extracted heuristically, so verify generated rows. Company-specific press/news feeds, and authorized LinkedIn or Wellfound feeds, can be added with the `STARTUP_WATCH_EXTRA_FEEDS` JSON environment variable:
 
 ```json
 [
@@ -26,7 +26,9 @@ Only items whose titles or summaries mention funding or another configured mater
 
 The EU-Startups and Tech.eu feeds returned HTTP 403 from GitHub Actions and were replaced with Sifted and Startup Daily. The Tech in Asia feed URL provided for setup also returned HTTP 403, so it is not enabled by default; add it through `STARTUP_WATCH_EXTRA_FEEDS` once a feed URL accessible to GitHub Actions is available.
 
-Company names, funding rounds, amounts, and investors are extracted heuristically from feed titles/summaries; verify the generated rows. Investor values are recorded only when the text explicitly says who led or backed a round. A feed that omits the startup's own URL may need a domain mapping.
+Company names, funding rounds, and amounts are extracted heuristically, preferring headline details and using summary details only when they are tied to the named company and funding event. Investors are recorded only when the announcement explicitly says who led or joined a round. A company domain is taken only from a linked company/official website or a link whose label/domain matches the company; a feed that omits such a link may need a domain mapping.
+
+The existing Notion `Funding Date` field is populated from the article's publication date when available. It is a publication-date proxy, not confirmation of the date the funding transaction closed.
 
 Provide canonical website domains for sources that do not include a link to the startup itself using `STARTUP_WATCH_COMPANY_DOMAINS`, a JSON object mapping company names to domains:
 

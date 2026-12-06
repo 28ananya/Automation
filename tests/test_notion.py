@@ -41,7 +41,13 @@ class NotionUpsertTests(unittest.TestCase):
 
         self.assertEqual(result, "created")
         props = client.created[0]
+        self.assertEqual(set(props), {
+            "Company", "Domain", "Latest Funding Round", "Funding Amount",
+            "Funding Date", "Investors", "Latest Update", "Source Links", "Last Checked",
+        })
+        self.assertNotIn("Status", props)
         self.assertEqual(props["Domain"]["url"], "https://acme.example")
+        self.assertEqual(props["Funding Date"]["date"]["start"], "2024-12-03")
         self.assertEqual(props["Source Links"]["rich_text"][0]["text"]["link"]["url"], "https://news.example/acme")
 
     def test_updates_existing_row_and_retains_prior_source_links(self):

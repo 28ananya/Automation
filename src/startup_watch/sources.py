@@ -48,41 +48,45 @@ DEFAULT_FEEDS = (
         "url": "https://economictimes.indiatimes.com/tech/rssfeeds/13357270.cms",
     },
 )
-FUNDING_TERMS = re.compile(
-    r"\b(fund(?:ing|raise|raises|raising)?|raised|raises|secures?|secured|"
-    r"lands?|landed|nabs?|nabbed|closes?|closed|bags?|bagged|"
-    r"pre-seed|seed round|series [a-f]|investment|invests|invested)\b",
+FUNDING_ACTION = re.compile(
+    r"\b(?:raises?|raised|secures?|secured|lands?|landed|nabs?|nabbed|"
+    r"closes?|closed|bags?|bagged|receives?|received|obtains?|obtained|"
+    r"announces?|announced)\b",
     re.IGNORECASE,
 )
-MATERIAL_TERMS = re.compile(
-    r"\b(acquir(?:e|es|ed)|merg(?:e|es|ed)|launch(?:es|ed)?|"
-    r"expan(?:d|ds|ded|sion)|ipo|layoffs?|partnership|"
-    r"appoint(?:s|ed)|shut(?:s|ting)? down)\b",
+OTHER_EVENT_ACTION = re.compile(
+    r"\b(?:acquir(?:e|es|ed)|merg(?:e|s|ed)|launch(?:es|ed)?|"
+    r"expan(?:d|ds|ded|sion)|go(?:es)? public|ipo|layoffs?|"
+    r"partner(?:s|ed|ship)|appoint(?:s|ed)|shut(?:s|ting)? down)\b",
     re.IGNORECASE,
 )
 NON_STARTUP_HEADLINE = re.compile(
-    r"\b(?:venture capital|venture fund|VC firm|backer|asset manager|"
-    r"debut fund|fund to back|new fund to|"
+    r"\b(?:venture capital|venture fund|VC firm|fund manager|"
+    r"investment firm|backer|asset manager|debut fund|fund to back|new fund to|"
     r"launch(?:es|ed)? (?:a|its|new) fund|"
-    r"for (?:late|early|growth)[- ]stage startups)\b",
+    r"for (?:late|early|growth)[- ]stage startups|"
+    r"raises? .{0,60}\bfund\b)\b",
     re.IGNORECASE,
 )
-EVENT_VERBS = re.compile(
-    r"\b(?:raises?|raised|secures?|secured|lands?|landed|nabs?|nabbed|"
-    r"closes?|closed|bags?|bagged|announces?|announced|"
-    r"acquires?|acquired|launches?|launched|expands?|expanded|"
-    r"merges?|merged|appoints?|appointed|shuts?)\b",
+FUNDING_CONTEXT = re.compile(
+    r"(?:[$€£]\s?\d|\b(?:pre-seed|seed|series\s+[a-f]|growth|debt|"
+    r"venture)\b|\bfund(?:ing|raise)\b|\binvest(?:ment|s|ed|ing)\b|"
+    r"\bcapital\b|\bround\b)",
+    re.IGNORECASE,
+)
+SPECIFIC_FUNDING_CONTEXT = re.compile(
+    r"\b(?:pre-seed|seed|series\s+[a-f]|funding|investment|financing|round)\b",
     re.IGNORECASE,
 )
 ROUND_PATTERN = re.compile(
-    r"\b(pre-seed|seed|series [a-f]|growth|debt|venture)\b",
+    r"\b(pre-seed|seed(?: round)?|series [a-f]|growth(?: round)?|"
+    r"debt(?: round)?|venture(?: round)?)\b",
     re.IGNORECASE,
 )
 AMOUNT_PATTERN = re.compile(
     r"(?:US\$|[$€£])\s?\d[\d,.]*(?:\s?(?:billion|million|thousand|bn|m|k))?",
     re.IGNORECASE,
 )
-URL_PATTERN = re.compile(r"""href=["'](https?://[^"'<> ]+)""", re.IGNORECASE)
 INVESTOR_PATTERN = re.compile(
     r"\b(?:led by|backed by|with participation from|joined by)\s+([^.;]+)",
     re.IGNORECASE,
@@ -103,9 +107,26 @@ class _TextExtractor(HTMLParser):
     def __init__(self):
         super().__init__()
         self.parts = []
+        self.links = []
+        self._link_href = None
+        self._link_text = []
 
     def handle_data(self, data):
         self.parts.append(data)
+        if self._link_href is not None:
+            self._link_text.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a" and self._link_href is None:
+            attributes = dict(attrs)
+            self._link_href = attributes.get("href")
+            self._link_text = []
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._link_href is not None:
+            self.links.append((self._link_href, " ".join(self._link_text).strip()))
+            self._link_href = None
+            self._link_text = []
 
 
 def _plain_text(value):
@@ -147,12 +168,25 @@ def _canonical_domain(value):
     return host[4:] if host.startswith("www.") else host
 
 
-def _external_domain(content, feed_url):
+def _external_domain(content, feed_url, company, investors=None):
     feed_domain = _canonical_domain(feed_url)
-    for match in URL_PATTERN.finditer(html.unescape(content or "")):
-        domain = _canonical_domain(match.group(1))
+    extractor = _TextExtractor()
+    extractor.feed(html.unescape(content or ""))
+    company_key = re.sub(r"[^a-z0-9]", "", company.casefold())
+    investor_names = (investors or "").casefold()
+    for href, label in extractor.links:
+        domain = _canonical_domain(href)
+        label_key = re.sub(r"[^a-z0-9]", "", label.casefold())
+        host_key = re.sub(r"[^a-z0-9]", "", domain or "")
+        is_company_link = (
+            company_key in label_key
+            or company_key in host_key
+            or bool(re.search(r"\b(?:company|official)\s+(?:site|website)\b", label, re.IGNORECASE))
+        )
         if (
             domain
+            and is_company_link
+            and not (investor_names and label.casefold() in investor_names)
             and domain != feed_domain
             and not domain.endswith("." + (feed_domain or ""))
             and not any(domain == blocked or domain.endswith("." + blocked) for blocked in BLOCKED_DOMAINS)
@@ -161,25 +195,65 @@ def _external_domain(content, feed_url):
     return None
 
 
+def _clean_headline(title):
+    title = re.sub(r"^\s*(?:(?:breaking|exclusive)\s*:\s*)+", "", title, flags=re.IGNORECASE)
+    title = re.sub(r"^\s*how\s+", "", title, flags=re.IGNORECASE)
+    return title.strip()
+
+
+def _is_funding_announcement(title):
+    headline = _clean_headline(title)
+    funding_action = FUNDING_ACTION.search(headline)
+    if not funding_action or NON_STARTUP_HEADLINE.search(headline):
+        return False
+    other_action = OTHER_EVENT_ACTION.search(headline)
+    if other_action and other_action.start() < funding_action.start():
+        return False
+    if other_action and not SPECIFIC_FUNDING_CONTEXT.search(headline):
+        return False
+    if funding_action.group(0).casefold().startswith("announc") and not SPECIFIC_FUNDING_CONTEXT.search(headline):
+        return False
+    return bool(FUNDING_CONTEXT.search(headline))
+
+
 def _company_name(title):
-    match = EVENT_VERBS.search(title)
-    if match:
-        name = title[: match.start()]
-    elif ":" in title:
-        name = title.split(":", 1)[0]
-    else:
+    headline = _clean_headline(title)
+    match = FUNDING_ACTION.search(headline)
+    if not match:
         return None
-    name = re.sub(r"^(?:breaking|exclusive)\s*:\s*", "", name, flags=re.IGNORECASE)
-    name = re.sub(
-        r"^(?:the\s+)?(?:[\w-]+\s+){0,2}(?:startup|company|firm)\s+",
-        "",
-        name,
-        flags=re.IGNORECASE,
-    )
+    name = headline[: match.start()]
+    name = re.sub(r"^(?:the\s+)?(?:startup|company|firm)\s+(?=[A-Z])", "", name)
     name = name.strip(" \t-:|,.")
-    if not name or len(name) > 100 or len(name.split()) > 10:
+    if (
+        not name
+        or len(name) > 100
+        or len(name.split()) > 10
+        or re.fullmatch(r"(?:the\s+)?(?:startup|company|firm|founders?|two founders)", name, re.IGNORECASE)
+        or re.match(r"^(?:two|several|multiple)\s+founders?\b", name, re.IGNORECASE)
+        or re.match(r"^(?:the week|this week|weekly)\b", name, re.IGNORECASE)
+    ):
         return None
     return name
+
+
+def _summary_event_context(summary, company):
+    clauses = re.split(r"(?<=[.!?])\s+|;\s*", summary)
+    company_key = company.casefold()
+    for index, clause in enumerate(clauses):
+        if (
+            company_key in clause.casefold()
+            and FUNDING_ACTION.search(clause)
+            and FUNDING_CONTEXT.search(clause)
+        ):
+            context = clause
+            if index + 1 < len(clauses) and re.match(
+                r"\s*(?:the\s+)?(?:round|funding|investment)\b",
+                clauses[index + 1],
+                re.IGNORECASE,
+            ):
+                context += " " + clauses[index + 1]
+            return context
+    return ""
 
 
 def _updates_from_xml(xml_data, feed):
@@ -199,10 +273,7 @@ def _updates_from_xml(xml_data, feed):
                     summary_parts.append(text)
         summary_html = " ".join(summary_parts)
         summary = _plain_text(summary_html)
-        searchable = f"{title} {summary}"
-        if not title or not (FUNDING_TERMS.search(searchable) or MATERIAL_TERMS.search(searchable)):
-            continue
-        if NON_STARTUP_HEADLINE.search(title):
+        if not title or not _is_funding_announcement(title):
             continue
         company = _company_name(title)
         if not company:
@@ -212,17 +283,19 @@ def _updates_from_xml(xml_data, feed):
         if not url:
             LOGGER.debug("Ignoring feed item without a source URL: %s", title)
             continue
-        round_match = ROUND_PATTERN.search(searchable)
-        amount_match = AMOUNT_PATTERN.search(searchable)
-        investor_match = INVESTOR_PATTERN.search(summary)
+        summary_context = _summary_event_context(summary, company)
+        round_match = ROUND_PATTERN.search(title) or ROUND_PATTERN.search(summary_context)
+        amount_match = AMOUNT_PATTERN.search(title) or AMOUNT_PATTERN.search(summary_context)
+        investor_match = INVESTOR_PATTERN.search(title) or INVESTOR_PATTERN.search(summary_context)
+        investors = investor_match.group(1).strip()[:250] if investor_match else None
         updates.append(
             StartupUpdate(
                 company=company,
-                domain=_external_domain(summary_html, feed["url"]),
+                domain=_external_domain(summary_html, feed["url"], company, investors),
                 funding_round=round_match.group(1) if round_match else None,
                 funding_amount=amount_match.group(0) if amount_match else None,
                 funding_date=_date(_element_value(entry, "pubDate") or _element_value(entry, "published") or _element_value(entry, "updated")),
-                investors=investor_match.group(1).strip()[:250] if investor_match else None,
+                investors=investors,
                 summary=summary[:1000],
                 source_url=url,
             )
