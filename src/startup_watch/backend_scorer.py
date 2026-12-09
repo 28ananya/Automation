@@ -90,10 +90,8 @@ def score_opportunity(update, categories, research, headquarters=None):
     evidence.append(f"Early-stage funding: {funding_points}/{int(weights['funding_relevance'])}; stage={update.funding_round or 'Unknown'}, date={update.funding_date or 'Unknown'}")
 
     hiring_points = 0
-    if research.engineering_hiring_status in ("Active", "Confirmed"):
+    if getattr(research, "open_jobs", ()) or research.engineering_hiring_status in ("Active", "Confirmed"):
         hiring_points = weights["hiring_signals"]
-    elif research.engineering_hiring_status == "Unknown":
-        hiring_points = round(weights["hiring_signals"] * 0.25)
     evidence.append(f"Hiring signals: {hiring_points}/{int(weights['hiring_signals'])}; status={research.engineering_hiring_status}")
 
     technical_hits = sum(value not in (None, "", "Unknown") for value in (

@@ -3,7 +3,8 @@ import unittest
 from startup_watch.models import StartupUpdate
 from startup_watch.notion import upsert_update
 from startup_watch.notion import discovery_properties
-from startup_watch.models import TechnicalResearch
+from startup_watch.models import JobOpportunity, TechnicalResearch
+from startup_watch.notion import job_opportunity_properties, upsert_job
 
 
 def sample_update(source_url="https://news.example/acme"):
@@ -89,6 +90,104 @@ class NotionUpsertTests(unittest.TestCase):
         self.assertEqual(props["Headquarters country"]["rich_text"][0]["text"]["content"], "Unknown")
         self.assertEqual(props["Opportunity score"]["number"], 72)
         self.assertEqual(props["Product category"]["multi_select"][0]["name"], "API platforms and developer tools")
+
+
+class FakeJobNotion:
+    def __init__(self, existing=None):
+        self.existing = existing
+        self.created = []
+        self.updated = []
+
+    def find_job(self, stable_job_id, job_url):
+        return self.existing
+
+    def create(self, properties):
+        self.created.append(properties)
+        return {"id": "job-page-new"}
+
+    def update(self, page_id, properties):
+        self.updated.append((page_id, properties))
+
+
+class JobNotionUpsertTests(unittest.TestCase):
+    def job(self, **changes):
+        values = dict(
+            company_name="Acme",
+            job_title="Backend Engineer",
+            job_description="Build Python APIs with PostgreSQL.",
+            job_url="https://jobs.example/acme/backend",
+            department="Engineering",
+            location="Berlin, Germany",
+            remote_policy="Remote",
+            employment_type="Full-time",
+            seniority_level="Senior",
+            required_skills=("Python", "PostgreSQL"),
+            publication_date="2026-12-01",
+            date_discovered="2026-12-09T10:00:00+00:00",
+            source_url="https://jobs.example/acme/backend",
+            verification_status="Confirmed",
+            hq_country="Germany",
+            eligible_countries=("Germany",),
+            visa_sponsorship="Not specified",
+            work_authorization="Not specified",
+            timezone_restrictions="UTC+1",
+            role_category="Backend Engineer",
+            stable_job_id="stable-acme-backend",
+        )
+        values.update(changes)
+        return JobOpportunity(**values)
+
+    def test_creates_job_opportunity_row(self):
+        client = FakeJobNotion()
+
+        result, page_id = upsert_job(
+            client,
+            self.job(),
+            "company-page-123",
+            "2026-12-09T10:00:00+00:00",
+        )
+
+        self.assertEqual(result, "created")
+        self.assertEqual(page_id, "job-page-new")
+        props = client.created[0]
+        self.assertEqual(props["Stable Job ID"]["rich_text"][0]["text"]["content"], "stable-acme-backend")
+        self.assertEqual(props["Job URL"]["url"], "https://jobs.example/acme/backend")
+        self.assertEqual(props["Company relation"]["relation"][0]["id"], "company-page-123")
+
+    def test_updates_existing_job_instead_of_creating_duplicate(self):
+        existing = {
+            "id": "job-page-existing",
+            "properties": {
+                "Department": {"rich_text": [{"plain_text": "Engineering"}]},
+                "Visa sponsorship": {"rich_text": [{"plain_text": "Confirmed"}]},
+            },
+        }
+        client = FakeJobNotion(existing)
+
+        result, page_id = upsert_job(
+            client,
+            self.job(visa_sponsorship="Not specified"),
+            "company-page-123",
+            "2026-12-09T10:00:00+00:00",
+        )
+
+        self.assertEqual(result, "updated")
+        self.assertEqual(page_id, "job-page-existing")
+        props = client.updated[0][1]
+        self.assertEqual(props["Visa sponsorship"]["rich_text"][0]["text"]["content"], "Confirmed")
+
+    def test_unknown_job_fields_are_explicit(self):
+        props = job_opportunity_properties(
+            self.job(location="Not specified", remote_policy="Not specified", eligible_countries=()),
+            "company-page-123",
+            "2026-12-09T10:00:00+00:00",
+        )
+        self.assertEqual(props["Location"]["rich_text"][0]["text"]["content"], "Not specified")
+        self.assertEqual(props["Remote policy"]["rich_text"][0]["text"]["content"], "Not specified")
+        self.assertEqual(
+            props["Eligible employment countries"]["rich_text"][0]["text"]["content"],
+            "Not confirmed",
+        )
 
 
 if __name__ == "__main__":

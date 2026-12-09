@@ -16,6 +16,20 @@ def _text_from_property(properties, name):
     return "".join(item.get("plain_text", item.get("text", {}).get("content", "")) for item in value.get("rich_text", []))
 
 
+def _existing_property_text(properties, name):
+    value = properties.get(name, {})
+    if value.get("rich_text"):
+        return _text_from_property(properties, name)
+    if value.get("title"):
+        return "".join(
+            item.get("plain_text", item.get("text", {}).get("content", ""))
+            for item in value["title"]
+        )
+    if value.get("select"):
+        return value["select"].get("name")
+    return None
+
+
 def _existing_sources(properties):
     value = properties.get("Source Links") or properties.get("Source links") or {}
     sources = []
@@ -80,6 +94,29 @@ class NotionClient:
             results = self._query(filter_value)
             if len(results) > 1:
                 raise RuntimeError(f"Multiple Notion rows match startup {company!r}; resolve duplicates before retrying")
+            if results:
+                return results[0]
+        return None
+
+    def find_job(self, stable_job_id, job_url):
+        filters = []
+        if stable_job_id:
+            filters.append({
+                "property": "Stable Job ID",
+                "rich_text": {"equals": stable_job_id},
+            })
+        if job_url:
+            filters.append({
+                "property": "Job URL",
+                "url": {"equals": job_url},
+            })
+        for filter_value in filters:
+            results = self._query(filter_value)
+            if len(results) > 1:
+                raise RuntimeError(
+                    f"Multiple Notion job rows match stable ID {stable_job_id!r}; "
+                    "resolve duplicates before retrying"
+                )
             if results:
                 return results[0]
         return None
@@ -255,3 +292,68 @@ def upsert_testing_plan(client, research, company_page_id, test_names, test_date
         client.create(testing_properties(research, company_page_id, test_name, test_date, product_url))
         created += 1
     return created
+
+
+def job_opportunity_properties(job, company_page_id, now, existing=None):
+    existing = existing or {}
+    old_properties = existing.get("properties", {})
+
+    def preserved(name, new_value):
+        if new_value not in (None, "", "Unknown", "Not specified", "Not confirmed"):
+            return new_value
+        old_value = _existing_property_text(old_properties, name)
+        return old_value if old_value not in (None, "", "Unknown", "Not specified") else new_value
+
+    eligible_countries = job.eligible_countries
+    return {
+        "Company name": {"title": [{"type": "text", "text": {"content": job.company_name}}]},
+        "Company relation": {"relation": [{"id": company_page_id}]},
+        "Job title": _simple_text(job.job_title),
+        "Job description": _simple_text(job.job_description),
+        "Job URL": {"url": job.job_url or None},
+        "Department": _simple_text(preserved("Department", job.department)),
+        "Location": _simple_text(preserved("Location", job.location)),
+        "Remote policy": _simple_text(preserved("Remote policy", job.remote_policy)),
+        "Employment type": _simple_text(preserved("Employment type", job.employment_type)),
+        "Seniority level": _simple_text(preserved("Seniority level", job.seniority_level)),
+        "Required technical skills": _multi_select(job.required_skills),
+        "Publication date": {
+            "date": {"start": job.publication_date} if job.publication_date else None
+        },
+        "Date discovered": {
+            "date": {"start": (job.date_discovered or now)[:10]}
+        },
+        "Source URL": {"url": job.source_url or job.job_url or None},
+        "Verification status": _simple_text(preserved("Verification status", job.verification_status)),
+        "Company HQ country": _simple_text(preserved("Company HQ country", job.hq_country)),
+        "Eligible employment countries": _simple_text(
+            preserved("Eligible employment countries", ", ".join(eligible_countries) if eligible_countries else "Not confirmed")
+        ),
+        "Visa sponsorship": _simple_text(preserved("Visa sponsorship", job.visa_sponsorship)),
+        "Work authorization": _simple_text(preserved("Work authorization", job.work_authorization)),
+        "Time-zone restrictions": _simple_text(preserved("Time-zone restrictions", job.timezone_restrictions)),
+        "Role category": _simple_text(preserved("Role category", job.role_category)),
+        "Stable Job ID": _simple_text(job.stable_job_id),
+    }
+
+
+def upsert_job(client, job, company_page_id, now):
+    existing = client.find_job(job.stable_job_id, job.job_url)
+    properties = job_opportunity_properties(job, company_page_id, now, existing)
+    if existing:
+        client.update(existing["id"], properties)
+        return "updated", existing["id"]
+    page = client.create(properties)
+    return "created", page["id"]
+
+
+def upsert_jobs(client, jobs, company_page_id, now):
+    created = 0
+    updated = 0
+    for job in jobs:
+        result, _ = upsert_job(client, job, company_page_id, now)
+        if result == "created":
+            created += 1
+        else:
+            updated += 1
+    return created, updated

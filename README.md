@@ -101,8 +101,11 @@ For the optional discovery databases, create and share these databases and set t
 - `NOTION_DISCOVERY_DATABASE_ID`: `Company name`, `Official domain`, `Headquarters country`, `Funding stage`, `Funding amount`, `Funding currency`, `Funding date`, `Investors`, `Funding verification status`, `Source links`, `Product category`, `Product description`, `Product URL`, `Opportunity score`, `Priority`, `Discovery date`, and `Last researched date`.
 - `NOTION_TECHNICAL_DATABASE_ID`: `Company relation`, `API documentation URL`, `Developer documentation URL`, `GitHub URL`, `Technology stack`, `API available`, `Sandbox available`, `Free trial available`, `SDK availability`, `Backend complexity`, `Engineering hiring status`, `Careers URL`, `Backend roles found`, `Research notes`, and `Research sources`.
 - `NOTION_TESTING_DATABASE_ID`: `Company relation`, `Product URL`, `Feature tested`, `Test date`, `Test category`, `Issue title`, `Severity`, `Reproduction steps`, `Expected result`, `Actual result`, `Evidence URL`, `GitHub issue or PR`, `Outreach status`, and `Follow-up date`.
+- `NOTION_JOB_OPPORTUNITIES_DATABASE_ID`: `Company name`, `Company relation`, `Job title`, `Job description`, `Job URL`, `Department`, `Location`, `Remote policy`, `Employment type`, `Seniority level`, `Required technical skills`, `Publication date`, `Date discovered`, `Source URL`, `Verification status`, `Company HQ country`, `Eligible employment countries`, `Visa sponsorship`, `Work authorization`, `Time-zone restrictions`, `Role category`, and `Stable Job ID`.
 
-The technical and testing databases are optional. If `NOTION_DISCOVERY_DATABASE_ID` is absent, the job logs setup instructions and continues to run the existing Funding Tracker.
+The technical, testing and job-opportunities databases are optional. If `NOTION_DISCOVERY_DATABASE_ID` is absent, the job logs setup instructions and continues to run the existing Funding Tracker.
+
+Actual open positions are discovered only through explicit public JobPosting structured data or accessible Greenhouse, Lever and Ashby feeds. Generic careers-page text is never treated as a confirmed opening. Unknown location, remote, eligibility and visa fields are preserved as explicit `Unknown`, `Not specified`, or `Not confirmed` values.
 
 ## Run locally
 
@@ -123,6 +126,7 @@ export STARTUP_WATCH_RESEARCH_ENABLED=true
 export NOTION_DISCOVERY_DATABASE_ID="..."
 export NOTION_TECHNICAL_DATABASE_ID="..."
 export NOTION_TESTING_DATABASE_ID="..."
+export NOTION_JOB_OPPORTUNITIES_DATABASE_ID="..."
 export STARTUP_WATCH_COMPANY_COUNTRIES='{"Acme":"United States"}'
 export STARTUP_WATCH_SCORE_WEIGHTS='{"backend_relevance":30,"testing_accessibility":20,"funding_relevance":15,"hiring_signals":15,"technical_depth":10,"international_opportunity":10}'
 ```
@@ -138,6 +142,7 @@ Push this project to GitHub, create the Notion database, then add repository Act
 - `NOTION_DISCOVERY_DATABASE_ID`
 - `NOTION_TECHNICAL_DATABASE_ID`
 - `NOTION_TESTING_DATABASE_ID`
+- `NOTION_JOB_OPPORTUNITIES_DATABASE_ID`
 - Optional `STARTUP_WATCH_EXTRA_FEEDS`
 - Optional `STARTUP_WATCH_COMPANY_DOMAINS`
 - Optional `STARTUP_WATCH_COMPANY_COUNTRIES`
