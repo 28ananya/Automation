@@ -403,16 +403,18 @@ def _updates_from_xml(xml_data, feed):
         amount_match = _associated_amount(title_context) or _associated_amount(summary_context)
         investor_match = INVESTOR_PATTERN.search(title_context) or INVESTOR_PATTERN.search(summary_context)
         investors = investor_match.group(1).strip()[:250] if investor_match else None
+        publication_date = _date(_element_value(entry, "pubDate") or _element_value(entry, "published"))
         updates.append(
             StartupUpdate(
                 company=company,
                 domain=_external_domain(summary_html, feed["url"], company, investors),
                 funding_round=round_match.group(1) if round_match else None,
                 funding_amount=amount_match.group(0).strip() if amount_match else None,
-                funding_date=_date(_element_value(entry, "pubDate") or _element_value(entry, "published")),
+                funding_date=publication_date,
                 investors=investors,
                 summary=summary[:1000],
                 source_url=url,
+                publication_date=publication_date,
             )
         )
     return updates

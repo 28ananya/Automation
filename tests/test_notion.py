@@ -2,6 +2,8 @@ import unittest
 
 from startup_watch.models import StartupUpdate
 from startup_watch.notion import upsert_update
+from startup_watch.notion import discovery_properties
+from startup_watch.models import TechnicalResearch
 
 
 def sample_update(source_url="https://news.example/acme"):
@@ -71,6 +73,22 @@ class NotionUpsertTests(unittest.TestCase):
             "https://old.example/story",
             "https://new.example/story",
         ])
+
+    def test_builds_discovery_properties_without_inventing_missing_research(self):
+        update = sample_update()
+        research = TechnicalResearch(research_sources=("https://acme.example",))
+        props = discovery_properties(
+            update,
+            ["API platforms and developer tools"],
+            72,
+            "Good candidate",
+            research,
+            "2026-12-09T09:43:53+00:00",
+        )
+        self.assertEqual(props["Company name"]["title"][0]["text"]["content"], "Acme")
+        self.assertEqual(props["Headquarters country"]["rich_text"][0]["text"]["content"], "Unknown")
+        self.assertEqual(props["Opportunity score"]["number"], 72)
+        self.assertEqual(props["Product category"]["multi_select"][0]["name"], "API platforms and developer tools")
 
 
 if __name__ == "__main__":

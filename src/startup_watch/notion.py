@@ -17,7 +17,7 @@ def _text_from_property(properties, name):
 
 
 def _existing_sources(properties):
-    value = properties.get("Source Links", {})
+    value = properties.get("Source Links") or properties.get("Source links") or {}
     sources = []
     for item in value.get("rich_text", []):
         text = item.get("plain_text") or item.get("text", {}).get("content", "")
@@ -63,6 +63,19 @@ class NotionClient:
         if domain:
             filters.append({"property": "Domain", "url": {"equals": f"https://{domain}"}})
         filters.append({"property": "Company", "title": {"equals": company}})
+        for filter_value in filters:
+            results = self._query(filter_value)
+            if len(results) > 1:
+                raise RuntimeError(f"Multiple Notion rows match startup {company!r}; resolve duplicates before retrying")
+            if results:
+                return results[0]
+        return None
+
+    def find_discovery(self, domain, company):
+        filters = []
+        if domain:
+            filters.append({"property": "Official domain", "url": {"equals": f"https://{domain}"}})
+        filters.append({"property": "Company name", "title": {"equals": company}})
         for filter_value in filters:
             results = self._query(filter_value)
             if len(results) > 1:
@@ -139,3 +152,106 @@ def upsert_update(client, update, checked_at):
         return "updated"
     client.create(properties)
     return "created"
+
+
+def _simple_text(value):
+    return {"rich_text": _rich_text(str(value))} if value else {"rich_text": []}
+
+
+def _multi_select(values):
+    return {"multi_select": [{"name": value} for value in values]}
+
+
+def discovery_properties(update, categories, score, priority, research, now, existing=None):
+    existing = existing or {}
+    old_properties = existing.get("properties", {})
+    links = list(dict.fromkeys([
+        *_existing_sources(old_properties),
+        update.source_url,
+        *research.research_sources,
+    ]))
+    domain = update.domain
+    country = update.headquarters_country or "Unknown"
+    return {
+        "Company name": {"title": [{"type": "text", "text": {"content": update.company}}]},
+        "Official domain": {"url": f"https://{domain}" if domain else None},
+        "Headquarters country": _simple_text(country),
+        "Funding stage": _simple_text(update.funding_round),
+        "Funding amount": _simple_text(update.funding_amount),
+        "Funding currency": _simple_text(update.funding_currency),
+        "Funding date": {"date": {"start": update.funding_date} if update.funding_date else None},
+        "Investors": _simple_text(update.investors),
+        "Funding verification status": _simple_text(update.funding_verification_status),
+        "Source links": _source_property(links),
+        "Product category": _multi_select(categories),
+        "Product description": _simple_text(update.summary),
+        "Product URL": {"url": f"https://{domain}" if domain else None},
+        "Opportunity score": {"number": score},
+        "Priority": _simple_text(priority),
+        "Discovery date": {"date": {"start": now[:10]}},
+        "Last researched date": {"date": {"start": now[:10]}},
+    }
+
+
+def technical_properties(research, company_page_id):
+    sources = list(research.research_sources)
+    return {
+        "Company relation": {"relation": [{"id": company_page_id}]},
+        "API documentation URL": {"url": research.api_documentation_url},
+        "Developer documentation URL": {"url": research.developer_documentation_url},
+        "GitHub URL": {"url": research.github_url},
+        "Technology stack": _simple_text(research.technology_stack),
+        "API available": _simple_text(research.api_available),
+        "Sandbox available": _simple_text(research.sandbox_available),
+        "Free trial available": _simple_text(research.free_trial_available),
+        "SDK availability": _simple_text(research.sdk_available),
+        "Backend complexity": _simple_text(research.backend_complexity),
+        "Engineering hiring status": _simple_text(research.engineering_hiring_status),
+        "Careers URL": {"url": research.careers_url},
+        "Backend roles found": _simple_text(research.backend_roles_found),
+        "Research notes": _simple_text(research.research_notes),
+        "Research sources": _source_property(sources),
+    }
+
+
+def upsert_discovery(client, update, categories, score, priority, research, now):
+    existing = client.find_discovery(update.domain, update.company)
+    properties = discovery_properties(update, categories, score, priority, research, now, existing)
+    if existing:
+        client.update(existing["id"], properties)
+        return "updated", existing["id"]
+    page = client.create(properties)
+    return "created", page["id"]
+
+
+def upsert_technical(client, research, company_page_id):
+    properties = technical_properties(research, company_page_id)
+    page = client.create(properties)
+    return page["id"]
+
+
+def testing_properties(research, company_page_id, test_name, test_date, product_url=None):
+    return {
+        "Company relation": {"relation": [{"id": company_page_id}]},
+        "Product URL": {"url": product_url},
+        "Feature tested": _simple_text(test_name),
+        "Test date": {"date": {"start": test_date[:10]}},
+        "Test category": _simple_text("Suggested manual testing checklist"),
+        "Issue title": _simple_text(None),
+        "Severity": _simple_text("Unknown"),
+        "Reproduction steps": _simple_text(None),
+        "Expected result": _simple_text(None),
+        "Actual result": _simple_text(None),
+        "Evidence URL": {"url": None},
+        "GitHub issue or PR": {"url": None},
+        "Outreach status": _simple_text("Not started"),
+        "Follow-up date": {"date": None},
+    }
+
+
+def upsert_testing_plan(client, research, company_page_id, test_names, test_date, product_url=None):
+    created = 0
+    for test_name in test_names:
+        client.create(testing_properties(research, company_page_id, test_name, test_date, product_url))
+        created += 1
+    return created

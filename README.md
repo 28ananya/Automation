@@ -38,6 +38,46 @@ Provide canonical website domains for sources that do not include a link to the 
 
 The automation deduplicates by canonical domain when available and falls back to the normalized company name when a feed does not provide a domain. A domain mapping can be added later to align such a row to the canonical website.
 
+## Global opportunity discovery
+
+### Architecture
+
+- `sources.py` fetches RSS/Atom feeds and extracts funding candidates.
+- `funding_validator.py` normalizes stage, currency and funding status.
+- `company_classifier.py` provides deterministic product-category rules.
+- `product_research.py` checks public official websites and developer links.
+- `hiring_research.py` checks public careers pages for relevant role titles.
+- `backend_scorer.py` computes the transparent score and priority band.
+- `testing_plan_generator.py` produces suggested public manual testing checklists.
+- `notion.py` preserves the existing funding upsert and supports the three discovery databases.
+
+The app also supports an optional international startup discovery pipeline. It reuses the RSS funding updates, validates stage and amount wording, categorizes products from evidence in funding summaries and public company pages, and assigns a transparent 0–100 opportunity score.
+
+Only Pre-seed, Seed and Series A records are sent to the discovery database. Company headquarters are only recorded from `STARTUP_WATCH_COMPANY_COUNTRIES`; unknown headquarters receive neutral international credit. If a headquarters is configured as `India`, the company is excluded from the primary discovery shortlist. The system never invents headquarters or technology-stack details.
+
+### Scoring
+
+`Opportunity score` uses configurable weights:
+
+| Dimension | Default |
+| --- | ---: |
+| Backend engineering relevance | 30 |
+| Product testing accessibility | 20 |
+| Early-stage funding relevance | 15 |
+| Engineering hiring signals | 15 |
+| Technical depth | 10 |
+| International opportunity | 10 |
+
+Priority bands are High priority (80–100), Good candidate (65–79), Watchlist (50–64), and Low priority (below 50). Missing research fields are represented as `Unknown` and do not generate unsupported findings.
+
+Override weights with a JSON object:
+
+```json
+{"backend_relevance":30,"testing_accessibility":20,"funding_relevance":15,"hiring_signals":15,"technical_depth":10,"international_opportunity":10}
+```
+
+Set it in `STARTUP_WATCH_SCORE_WEIGHTS`.
+
 ## Notion database setup
 
 Create a database, share it with a Notion integration, and add these properties with the exact names and types:
@@ -56,6 +96,14 @@ Create a database, share it with a Notion integration, and add these properties 
 
 Copy the integration token and database ID. The integration needs access to the database.
 
+For the optional discovery databases, create and share these databases and set the matching environment variables:
+
+- `NOTION_DISCOVERY_DATABASE_ID`: `Company name`, `Official domain`, `Headquarters country`, `Funding stage`, `Funding amount`, `Funding currency`, `Funding date`, `Investors`, `Funding verification status`, `Source links`, `Product category`, `Product description`, `Product URL`, `Opportunity score`, `Priority`, `Discovery date`, and `Last researched date`.
+- `NOTION_TECHNICAL_DATABASE_ID`: `Company relation`, `API documentation URL`, `Developer documentation URL`, `GitHub URL`, `Technology stack`, `API available`, `Sandbox available`, `Free trial available`, `SDK availability`, `Backend complexity`, `Engineering hiring status`, `Careers URL`, `Backend roles found`, `Research notes`, and `Research sources`.
+- `NOTION_TESTING_DATABASE_ID`: `Company relation`, `Product URL`, `Feature tested`, `Test date`, `Test category`, `Issue title`, `Severity`, `Reproduction steps`, `Expected result`, `Actual result`, `Evidence URL`, `GitHub issue or PR`, `Outreach status`, and `Follow-up date`.
+
+The technical and testing databases are optional. If `NOTION_DISCOVERY_DATABASE_ID` is absent, the job logs setup instructions and continues to run the existing Funding Tracker.
+
 ## Run locally
 
 Requires Python 3.11 or newer; there are no third-party package dependencies.
@@ -68,19 +116,44 @@ PYTHONPATH=src python -m startup_watch
 
 Optional feed and domain-map variables are described above. The job reports fetch/parse failures and continues processing updates from feeds that were reachable. It exits unsuccessfully if every configured feed fails.
 
+Optional discovery variables:
+
+```sh
+export STARTUP_WATCH_RESEARCH_ENABLED=true
+export NOTION_DISCOVERY_DATABASE_ID="..."
+export NOTION_TECHNICAL_DATABASE_ID="..."
+export NOTION_TESTING_DATABASE_ID="..."
+export STARTUP_WATCH_COMPANY_COUNTRIES='{"Acme":"United States"}'
+export STARTUP_WATCH_SCORE_WEIGHTS='{"backend_relevance":30,"testing_accessibility":20,"funding_relevance":15,"hiring_signals":15,"technical_depth":10,"international_opportunity":10}'
+```
+
+Public research is disabled by default. When enabled, it fetches only publicly accessible official domains, API/developer documentation links, GitHub links, and careers pages. It applies short timeouts and never bypasses authentication or performs destructive testing.
+
 ## GitHub Actions
 
 Push this project to GitHub, create the Notion database, then add repository Actions secrets:
 
 - `NOTION_TOKEN`
 - `NOTION_DATABASE_ID`
+- `NOTION_DISCOVERY_DATABASE_ID`
+- `NOTION_TECHNICAL_DATABASE_ID`
+- `NOTION_TESTING_DATABASE_ID`
 - Optional `STARTUP_WATCH_EXTRA_FEEDS`
 - Optional `STARTUP_WATCH_COMPANY_DOMAINS`
+- Optional `STARTUP_WATCH_COMPANY_COUNTRIES`
+- Optional `STARTUP_WATCH_SCORE_WEIGHTS`
 
 The workflow runs daily at 08:15 UTC and can also be started manually from the Actions tab. Review source permissions and terms before adding any feed.
 
 ## Tests
 
 ```sh
-PYTHONPATH=src python -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m unittest discover -s tests -v
 ```
+
+## Known limitations
+
+- RSS headlines are heuristically parsed; articles should be reviewed.
+- `Funding date` is an article/publication-date proxy when the source does not publish a transaction date.
+- Public product research is evidence from linked pages and is intentionally conservative.
+- Headquarters, careers and technology stack remain `Unknown` unless explicitly supplied or supported by accessible public evidence.
